@@ -57,6 +57,25 @@ fn transaction_if<F>(db: Db) -> bool {
     return done;
 }
 
+// As transaction_if, with BEGIN IMMEDIATE as in transaction_immediate.
+// Use this form in code a defer reaches: a return in a block is a
+// long-distance return, which a defer body may not run (§6.6).
+fn transaction_immediate_if<F>(db: Db) -> bool {
+    guard sqlite3_get_autocommit(db.handle) != 0 else { return transaction_if(db, F); }
+    guard exec(db, "BEGIN IMMEDIATE") else { return false; }
+    var done = false;
+    defer {
+        if !done {
+            save_error(db.handle);
+            exec_quiet(db, "ROLLBACK");
+        }
+    }
+    let commit: bool = F();
+    guard commit else { return false; }
+    done = exec(db, "COMMIT");
+    return done;
+}
+
 // CREATE TABLE IF NOT EXISTS, one column per field of T (see README.md
 // for the types). A field named id of type i64 or Null<i64> becomes
 // INTEGER PRIMARY KEY. A table that exists is left as it is.

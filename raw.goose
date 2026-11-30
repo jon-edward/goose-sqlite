@@ -62,6 +62,8 @@ let OPEN_READWRITE = 0x2;
 let OPEN_CREATE = 0x4;
 let OPEN_URI = 0x40;
 let OPEN_MEMORY = 0x80;
+let OPEN_NOMUTEX = 0x8000;
+let OPEN_FULLMUTEX = 0x10000;
 
 let T_INTEGER = 1;
 let T_FLOAT = 2;

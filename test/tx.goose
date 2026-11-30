@@ -28,6 +28,12 @@ fn throws(db: sqlite::Db) {
     };
 }
 
+// A shutdown step that a defer runs. With a return in its block, this
+// would not compile: a defer may not run a long-distance return.
+fn release_lease(db: sqlite::Db) {
+    sqlite::transaction_immediate_if(db) { sqlite::exec(db, "delete from leases") };
+}
+
 fn main() {
     let db, ok = sqlite::open_memory();
     defer sqlite::close(db);
@@ -73,5 +79,22 @@ fn main() {
         expect(sqlite::transaction_immediate(db) { add(db, 11); }, "immediate nested");
     }, "outer of immediate");
     expect(count(db) == 7, "immediate nested committed");
+    expect(sqlite::transaction_immediate_if(db) { add(db, 12); true }, "immediate_if true");
+    expect(count(db) == 8, "immediate_if committed");
+    expect(!sqlite::transaction_immediate_if(db) { add(db, 13); false }, "immediate_if false");
+    expect(count(db) == 8, "immediate_if rolled back");
+    expect(!sqlite::in_transaction(db), "immediate_if left no transaction open");
+    expect(sqlite::transaction(db) {
+        expect(!sqlite::transaction_immediate_if(db) { add(db, 14); false }, "nested immediate_if false");
+        add(db, 15);
+    }, "outer of nested immediate_if");
+    expect(count(db) == 9, "nested immediate_if: only the outer row");
+
+    sqlite::check(db, sqlite::exec(db, "create table leases(owner text); insert into leases values ('me')"));
+    {
+        defer release_lease(db);
+    }
+    let leases, lok = sqlite::query(db, "select count(*) from leases").value_i64();
+    expect(lok && leases == 0, "immediate_if from a defer");
     print("tx: ok");
 }

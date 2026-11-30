@@ -27,12 +27,17 @@ enum Step { Row, Done, Failed }
 struct Null<T> { has: bool, v: T }
 // A BLOB column. A plain u8[] field maps to TEXT.
 struct Blob { bytes: u8[] }
+// A BLOB parameter that borrows its bytes, so binding it copies nothing
+// onto the data stack: .arg(sqlite::blob_ref(bytes)). For binding only;
+// read BLOB columns into Blob.
+struct BlobRef { bytes: const u8[:] }
 
 fn none<T>() -> Null<T> { Null<T> { has: false, .. } }
 fn some<T>(v: T) -> Null<T> { Null<T> { has: true, v: v } }
 fn some(v: const u8[:]) -> Null<u8[]> { Null<u8[]> { has: true, v: v } }
 fn some(v: const Blob&) -> Null<Blob> { Null<Blob> { has: true, v: Blob { bytes: copy(v.bytes) } } }
 fn blob(bytes: const u8[:]) -> Blob { Blob { bytes: bytes } }
+fn blob_ref(bytes: const u8[:]) -> BlobRef { BlobRef { bytes } }
 
 // The last mapping error (a mismatch found in Goose code, which SQLite
 // knows nothing of), or a saved SQLite error. Code 0: none. local_db is
@@ -224,6 +229,32 @@ fn text(r: Row, i: i64) -> u8[>..] {
 // Appends the column's bytes to out.
 fn blob(r: Row, i: i64, out: u8[>..]&) { sqlite_adapt::column_blob(r.stmt, i as i32, out); }
 
+// Appends the column's text to a u8[..N]. If it does not fit, appends
+// nothing and returns false with a mapping error.
+fn text<B>(r: Row, i: i64, out: B&) -> bool {
+    var t: u8[>..] = [];
+    sqlite_adapt::column_text(r.stmt, i as i32, t);
+    return append_bounded(r, i, out, t, "text");
+}
+
+// Appends the column's bytes to a u8[..N], as text<B> does.
+fn blob<B>(r: Row, i: i64, out: B&) -> bool {
+    var t: u8[>..] = [];
+    sqlite_adapt::column_blob(r.stmt, i as i32, t);
+    return append_bounded(r, i, out, t, "blob");
+}
+
+fn append_bounded<B>(r: Row, i: i64, out: B&, t: const u8[:], what: const u8[:]) -> bool {
+    let held: const u8[:] = out;    // u8 arrays only; u8[>..] takes the overloads above
+    begin(sqlite3_db_handle(r.stmt));
+    guard held.len + t.len <= out.cap else {
+        return fail(str("column ", i, " ", what, " of ", t.len, " bytes does not fit: ",
+                        out.cap - held.len, " of ", out.cap, " bytes free"));
+    }
+    out.append(t);
+    return true;
+}
+
 // The whole row as a T, columns matched to fields by name (§7 of the
 // design). false on a mapping error.
 fn get<T>(r: Row) -> T, bool {
@@ -249,6 +280,14 @@ fn error(db: Db) -> Error {
 fn message(db: Db) -> u8[>..] {
     let e = error(db);
     return str("sqlite: ", e.message, " (code ", e.extended, ")");
+}
+
+// true if the last failure on db was SQLITE_BUSY: another connection
+// holds a lock, and busy_timeout ran out. Planned for v2 as a Step.Busy
+// variant; adding a variant in 1.x would break exhaustive matches on Step.
+fn is_busy(db: Db) -> bool {
+    if has_local(db.handle) { return local_code == BUSY; }
+    return (sqlite3_errcode(db.handle) & 0xFF) == BUSY;
 }
 
 // Aborts with message(db) when !ok.
@@ -284,10 +323,13 @@ fn bind_value<T>(v: const Null<T>&, s: u64, i: i32) -> bool {
     return sqlite3_bind_null(s, i) == OK;
 }
 
-fn bind_value(v: const Blob&, s: u64, i: i32) -> bool {
-    if v.bytes.len == 0 { return sqlite3_bind_zeroblob(s, i, 0) == OK; }
-    guard v.bytes.len <= 0x7FFFFFFF else { return fail(str("parameter ", i, ": blob longer than 2 GB")); }
-    return sqlite3_bind_blob(s, i, v.bytes[0], v.bytes.len as i32, TRANSIENT) == OK;
+fn bind_value(v: const Blob&, s: u64, i: i32) -> bool { bind_bytes(s, i, v.bytes) }
+fn bind_value(v: const BlobRef&, s: u64, i: i32) -> bool { bind_bytes(s, i, v.bytes) }
+
+fn bind_bytes(s: u64, i: i32, bytes: const u8[:]) -> bool {
+    if bytes.len == 0 { return sqlite3_bind_zeroblob(s, i, 0) == OK; }
+    guard bytes.len <= 0x7FFFFFFF else { return fail(str("parameter ", i, ": blob longer than 2 GB")); }
+    return sqlite3_bind_blob(s, i, bytes[0], bytes.len as i32, TRANSIENT) == OK;
 }
 
 fn read_field<T>(p: const Null<T>&, c: sqlite_adapt::Cursor&, col: i32, name: const u8[:], fallback: bool) -> Null<T> {
@@ -316,5 +358,9 @@ fn column_info<T>(p: const Null<T>&) -> sqlite_adapt::ColumnInfo {
 }
 
 fn column_info(p: const Blob&) -> sqlite_adapt::ColumnInfo {
+    sqlite_adapt::ColumnInfo { sql: "BLOB", nullable: false, int64: false }
+}
+
+fn column_info(p: const BlobRef&) -> sqlite_adapt::ColumnInfo {
     sqlite_adapt::ColumnInfo { sql: "BLOB", nullable: false, int64: false }
 }

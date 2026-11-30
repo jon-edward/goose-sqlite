@@ -49,6 +49,13 @@ fn main() {
     expect(!sqlite::with_db("/nonexistent/dir/x.db") { d => abort("not reached"); }, "with_db on failed open");
 
     expect(sqlite::close(sqlite::Db { 0 }), "close of handle 0");
+
+    let full, fok = sqlite::open(":memory:", sqlite::OPEN_READWRITE | sqlite::OPEN_CREATE | sqlite::OPEN_FULLMUTEX);
+    expect(fok && sqlite::exec(full, "select 1"), "OPEN_FULLMUTEX");
+    expect(sqlite::close(full), "close full");
+    let nomu, nok = sqlite::open(":memory:", sqlite::OPEN_READWRITE | sqlite::OPEN_CREATE | sqlite::OPEN_NOMUTEX);
+    expect(nok && sqlite::exec(nomu, "select 1"), "OPEN_NOMUTEX");
+    expect(sqlite::close(nomu), "close nomutex");
     expect(no_open_statements(db), "every statement finalized");
     print("basic: ok");
 }

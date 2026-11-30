@@ -22,6 +22,7 @@ fn main() {
     // the next call replaces the error
     sqlite::check(db, sqlite::exec(db, "select 1"));
     expect(sqlite::error(db).code == sqlite::OK, "error cleared by a success");
+    expect(!sqlite::is_busy(db), "not busy");
 
     var code: i32 = 0;
     var text: u8[>..] = [];
@@ -49,6 +50,8 @@ fn main() {
         expect(sqlite::transaction_immediate(a) {
             expect(!sqlite::exec(b, "insert into k values(1)"), "second writer blocked");
             expect(sqlite::error(b).code == sqlite::BUSY, "SQLITE_BUSY");
+            expect(sqlite::is_busy(b), "is_busy");
+            expect(!sqlite::is_busy(a), "the writer is not busy");
         }, "writer commits");
         sqlite::check(a, sqlite::exec(a, "drop table k"));
     }
