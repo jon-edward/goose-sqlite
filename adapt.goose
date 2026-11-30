@@ -47,7 +47,6 @@ fn report(c: Cursor&) -> bool {
 struct ColumnInfo { sql: const u8[:], nullable: bool, int64: bool }
 
 fn fail(msg: const u8[:]) -> bool { sqlite::fail(msg) }
-fn failed() -> bool { sqlite::local_code != 0 }
 
 // --- Binding ---
 

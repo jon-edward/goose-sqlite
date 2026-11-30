@@ -19,7 +19,7 @@ fn query(db: Db, sql: const u8[:]) -> Query {
 // Runs a prepared statement again. The final call resets it and clears
 // its bindings instead of finalizing it.
 fn query(s: Stmt) -> Query {
-    clear_local();
+    begin(s.db);
     sqlite3_reset(s.handle);
     sqlite3_clear_bindings(s.handle);
     return Query { handle: s.handle, db: s.db, next: 1, failed: false, owned: false, by_name: false };
@@ -28,6 +28,7 @@ fn query(s: Stmt) -> Query {
 // Binds v to the next positional parameter.
 fn arg(q: Query, v) -> Query {
     guard !q.failed else { return q; }
+    call_db = q.db;
     var r = q;
     if !sqlite_adapt::bind_any(r.handle, r.next, v) {
         save_error(r.db);
@@ -40,6 +41,7 @@ fn arg(q: Query, v) -> Query {
 // Binds each :field parameter from the fields of params.
 fn named(q: Query, params) -> Query {
     guard !q.failed else { return q; }
+    call_db = q.db;
     var r = q;
     r.by_name = true;
     if !sqlite_adapt::bind_struct(r.handle, params) {
@@ -60,6 +62,7 @@ fn finish(q: Query) {
 
 // false if the chain failed or the positional argument count is wrong.
 fn ready(q: Query) -> bool {
+    call_db = q.db;
     guard !q.failed else { return false; }
     guard !q.by_name && q.handle != 0 else { return true; }
     let want = sqlite3_bind_parameter_count(q.handle);
@@ -184,14 +187,14 @@ fn first_f64(q: Query) -> f64, bool {
 fn value_i64(q: Query) -> i64, bool {
     defer finish(q);
     guard ready(q) else { return 0, false; }
-    guard q.handle != 0 && step_raw(q) == ROW else { return 0, no_row(); }
+    guard q.handle != 0 && step_raw(q) == ROW else { return 0, no_row(q.db); }
     return first_i64(q);
 }
 
 fn value_f64(q: Query) -> f64, bool {
     defer finish(q);
     guard ready(q) else { return 0.0, false; }
-    guard q.handle != 0 && step_raw(q) == ROW else { return 0.0, no_row(); }
+    guard q.handle != 0 && step_raw(q) == ROW else { return 0.0, no_row(q.db); }
     return first_f64(q);
 }
 
@@ -199,14 +202,14 @@ fn value_f64(q: Query) -> f64, bool {
 fn value_text(q: Query, out: u8[>..]&) -> bool {
     defer finish(q);
     guard ready(q) else { return false; }
-    guard q.handle != 0 && step_raw(q) == ROW else { return no_row(); }
+    guard q.handle != 0 && step_raw(q) == ROW else { return no_row(q.db); }
     guard first_is(q, T_TEXT, "u8[]") else { return false; }
     sqlite_adapt::column_text(q.handle, 0, out);
     return true;
 }
 
 // false; a mapping error unless SQLite already reported one
-fn no_row() -> bool {
-    guard local_code == 0 else { return false; }
+fn no_row(db: u64) -> bool {
+    guard !has_local(db) else { return false; }
     return fail("the query returned no rows");
 }

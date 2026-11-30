@@ -35,9 +35,13 @@ fn some(v: const Blob&) -> Null<Blob> { Null<Blob> { has: true, v: Blob { bytes:
 fn blob(bytes: const u8[:]) -> Blob { Blob { bytes: bytes } }
 
 // The last mapping error (a mismatch found in Goose code, which SQLite
-// knows nothing of), or a saved SQLite error. Code 0: none.
+// knows nothing of), or a saved SQLite error. Code 0: none. local_db is
+// the connection it belongs to; call_db is the connection of the call in
+// progress. A call clears only its own connection's error.
 var local_code: i32 = 0;
 var local_extended: i32 = 0;
+var local_db: u64 = 0;
+var call_db: u64 = 0;
 // Never shrunk: shrinking a global array is checked against every slice
 // alive in the caller, so it would reject callers holding unrelated u8
 // views. local_len is the message's length.
@@ -51,13 +55,20 @@ fn set_local(msg: const u8[:]) {
     local_len = msg.len;
 }
 
-fn clear_local() {
+// Starts a call on connection db.
+fn begin(db: u64) {
+    call_db = db;
+    guard local_db == db else { return; }
     local_code = 0;
     local_extended = 0;
     local_len = 0;
 }
 
+// true if db has a saved error
+fn has_local(db: u64) -> bool { local_code != 0 && local_db == db }
+
 fn fail(msg: const u8[:]) -> bool {
+    local_db = call_db;
     local_code = MISMATCH;
     local_extended = MISMATCH;
     set_local(msg);
@@ -67,9 +78,10 @@ fn fail(msg: const u8[:]) -> bool {
 // Keeps the current SQLite error, so a later cleanup statement (a
 // rollback) does not replace it.
 fn save_error(db: u64) {
-    guard local_code == 0 else { return; }
+    guard !has_local(db) else { return; }
     let code = sqlite3_errcode(db);
     guard code != OK else { return; }
+    local_db = db;
     local_code = code & 0xFF;
     local_extended = sqlite3_extended_errcode(db);
     let msg = ffi::cstr(sqlite3_errmsg(db));
@@ -86,11 +98,11 @@ fn cstring(out: u8[>..]&, s: const u8[:]) {
 // SQLite usually returns a handle even when open fails, so the Db comes
 // back with false and error(db) still works. Always defer close(db).
 fn open(path: const u8[:], flags: i32 = OPEN_READWRITE | OPEN_CREATE) -> Db, bool {
-    clear_local();
     var p: u8[>..] = [];
     cstring(p, path);
     var h: u64 = 0;
     let rc = sqlite3_open_v2(p[0], h, flags, 0);
+    begin(h);
     if h != 0 { sqlite3_extended_result_codes(h, 1); }
     return Db { h }, rc == OK;
 }
@@ -118,7 +130,7 @@ fn with_db<F>(path: const u8[:]) -> bool {
 
 // One or more statements, no parameters.
 fn exec(db: Db, sql: const u8[:]) -> bool {
-    clear_local();
+    begin(db.handle);
     var p: u8[>..] = [];
     cstring(p, sql);
     var err: u64 = 0;
@@ -141,7 +153,7 @@ fn in_transaction(db: Db) -> bool { sqlite3_get_autocommit(db.handle) == 0 }
 
 // Only the first statement in sql is prepared.
 fn prepare(db: Db, sql: const u8[:]) -> Stmt, bool {
-    clear_local();
+    begin(db.handle);
     var h: u64 = 0;
     if sql.len > 0x7FFFFFFF { return Stmt { 0, db.handle }, fail("SQL text longer than 2 GB"); }
     let rc = if sql.len == 0 { sqlite3_prepare_v2(db.handle, EMPTY_C[0], 0, h, 0) }
@@ -160,14 +172,14 @@ fn reset(s: Stmt) -> bool {
 
 // Binds v to parameter i (1-based).
 fn bind(s: Stmt, i: i64, v) -> bool {
-    clear_local();
+    begin(s.db);
     guard i >= 1 && i <= 0x7FFFFFFF else { return fail(str("parameter index ", i, " is out of range")); }
     return sqlite_adapt::bind_any(s.handle, i as i32, v);
 }
 
 // name includes its prefix, for example ":id".
 fn bind_named(s: Stmt, name: const u8[:], v) -> bool {
-    clear_local();
+    begin(s.db);
     var p: u8[>..] = [];
     cstring(p, name);
     let i = sqlite3_bind_parameter_index(s.handle, p[0]);
@@ -177,7 +189,7 @@ fn bind_named(s: Stmt, name: const u8[:], v) -> bool {
 
 // Binds :field for each field of v that has a parameter in the statement.
 fn bind_struct(s: Stmt, v) -> bool {
-    clear_local();
+    begin(s.db);
     return sqlite_adapt::bind_struct(s.handle, v);
 }
 
@@ -215,7 +227,7 @@ fn blob(r: Row, i: i64, out: u8[>..]&) { sqlite_adapt::column_blob(r.stmt, i as 
 // The whole row as a T, columns matched to fields by name (§7 of the
 // design). false on a mapping error.
 fn get<T>(r: Row) -> T, bool {
-    clear_local();
+    begin(sqlite3_db_handle(r.stmt));
     return sqlite_adapt::get<T>(r.stmt);
 }
 
@@ -223,7 +235,7 @@ fn get<T>(r: Row) -> T, bool {
 
 // Read right after the failed call: the next call replaces it.
 fn error(db: Db) -> Error {
-    if local_code != 0 {
+    if has_local(db.handle) {
         return Error { code: local_code, extended: local_extended, message: local_error[..local_len] };
     }
     return Error {
@@ -253,6 +265,7 @@ fn ensure(db: Db, ok) {    // generic, so it is checked only where called
 // --- Settings ---
 
 fn busy_timeout(db: Db, ms: i64) -> bool {
+    begin(db.handle);
     guard ms >= 0 && ms <= 0x7FFFFFFF else { return fail("busy timeout out of range"); }
     return sqlite3_busy_timeout(db.handle, ms as i32) == OK;
 }

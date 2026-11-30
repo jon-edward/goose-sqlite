@@ -43,6 +43,7 @@ extern fn sqlite3_column_text(s: u64, i: i32) -> u64 = "sqlite3_column_text";
 extern fn sqlite3_column_blob(s: u64, i: i32) -> u64 = "sqlite3_column_blob";
 extern fn sqlite3_column_bytes(s: u64, i: i32) -> i32 = "sqlite3_column_bytes";
 extern fn sqlite3_next_stmt(db: u64, s: u64) -> u64 = "sqlite3_next_stmt";
+extern fn sqlite3_db_handle(s: u64) -> u64 = "sqlite3_db_handle";
 // END EXTERNS
 
 let OK = 0;
