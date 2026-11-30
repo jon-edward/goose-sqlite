@@ -77,7 +77,13 @@ full one (2067 for `SQLITE_CONSTRAINT_UNIQUE`). A mismatch between a row
 and a struct, found in Goose code, has code `sqlite::MISMATCH` (1000) and a
 message that names the column and the field, for example
 `column "age" is TEXT, field age is i32`. Read the error right after the
-failed call: the next call on the connection replaces it.
+failed call: the next call on the connection replaces it. A call on another
+connection leaves it alone.
+
+`sqlite::is_busy(db)` is true when the last failure was `SQLITE_BUSY`:
+another connection held a lock longer than `busy_timeout` allowed. Use it
+to decide whether to retry. A `Step.Busy` variant is planned for v2 (see
+"Planned for v2" below).
 
 Three ways to handle a `false`:
 
@@ -146,6 +152,7 @@ column with `AS` in the SQL.
 | `bool` | `INTEGER` | `INTEGER` (non-zero is true) | 0 or 1 |
 | `u8[]`, `u8[..N]` | `TEXT` | `TEXT`; `u8[..N]` fails if longer than N | text |
 | `sqlite::Blob` | `BLOB` | `BLOB` or `TEXT` | blob |
+| `sqlite::BlobRef` | `BLOB` | not readable: read into `Blob` | blob, without a copy |
 | `sqlite::Null<T>` | as `T`, without `NOT NULL` | `NULL`, or what `T` accepts | `NULL`, or as `T` |
 
 There are no silent conversions on read: a value out of range, text too
@@ -170,6 +177,10 @@ let c = sqlite::some<i32>(7);   // Null<i32>
 let d = sqlite::some("text");   // Null<u8[]>
 ```
 
+`sqlite::blob(bytes)` copies the bytes into a `Blob`.
+`sqlite::blob_ref(bytes)` borrows them instead, so binding a large value
+copies nothing onto the data stack: `.arg(sqlite::blob_ref(data))`.
+
 `create_table<T>` makes a field named `id` of type `i64` or `Null<i64>`
 the `INTEGER PRIMARY KEY`. To get an automatic id, declare
 `id: sqlite::Null<i64>`, insert with it empty, and read the new id with
@@ -189,7 +200,17 @@ an `exception::throw` through it, rolls back. Calls nest: an inner call is
 a savepoint. `transaction_if` lets the block decide: it returns a `bool`,
 and `false` rolls back. `transaction_immediate` starts with
 `BEGIN IMMEDIATE` when not already in a transaction, to take the write lock
-at once.
+at once, and `transaction_immediate_if` combines the two.
+
+**In code a `defer` reaches, use the `_if` forms.** A `return` inside a
+block is a long-distance return, which Goose does not allow while a
+`defer` body runs (§6.6). Return `false` from the block instead:
+
+```goose
+fn release_lease(db: sqlite::Db) {    // called from a defer at shutdown
+    sqlite::transaction_immediate_if(db) { sqlite::exec(db, "delete from leases") };
+}
+```
 
 ## Migrations
 
@@ -221,12 +242,14 @@ All in namespace `sqlite`. Signatures with untyped parameters are generic.
 | `open(path, flags = OPEN_READWRITE \| OPEN_CREATE) -> Db, bool` | `sqlite3_open_v2`; returns the handle even on failure, so `error(db)` works |
 | `open_memory() -> Db, bool` | `":memory:"` |
 | `close(db) -> bool` | handle 0 is a no-op |
+| `close_and_clear(db: Db&) -> bool` | close, then set `db.handle` to 0, so closing the same variable again does nothing |
 | `with_db(path) { db => ... } -> bool` | open, the block, close on every way out |
 | `exec(db, sql) -> bool` | one or more statements, no parameters |
 | `exec_named(db, sql, params) -> bool` | `:name` parameters from the fields of `params` |
 | `changes(db)`, `total_changes(db)`, `last_insert_id(db) -> i64` | |
 | `in_transaction(db) -> bool` | |
 | `busy_timeout(db, ms) -> bool`, `wal(db) -> bool`, `foreign_keys(db, on) -> bool` | settings |
+| `OPEN_READONLY`, `OPEN_READWRITE`, `OPEN_CREATE`, `OPEN_URI`, `OPEN_MEMORY`, `OPEN_NOMUTEX`, `OPEN_FULLMUTEX` | flags for `open` |
 | `version() -> u8[>..]` | the SQLite library version |
 
 **Queries** (`Query`)
@@ -249,6 +272,7 @@ All in namespace `sqlite`. Signatures with untyped parameters are generic.
 |---|---|
 | `prepare(db, sql) -> Stmt, bool` | only the first statement in `sql` |
 | `finalize(s) -> bool`, `reset(s) -> bool` | `reset` also clears the bindings |
+| `finalize_and_clear(s: Stmt&) -> bool` | finalize, then set `s.handle` to 0 |
 | `bind(s, i, v) -> bool`, `bind_named(s, ":name", v) -> bool`, `bind_struct(s, v) -> bool` | |
 | `step(s) -> Step` | `Step.Row`, `Step.Done` or `Step.Failed` |
 
@@ -259,7 +283,8 @@ All in namespace `sqlite`. Signatures with untyped parameters are generic.
 | `columns(r) -> i64`, `index(r, name) -> i64` | `index` is -1 for no such column |
 | `kind(r, i) -> i32`, `is_null(r, i) -> bool` | `T_INTEGER`, `T_FLOAT`, `T_TEXT`, `T_BLOB`, `T_NULL` |
 | `int(r, i) -> i64`, `real(r, i) -> f64` | SQLite's own conversions |
-| `text(r, i) -> u8[>..]`, `text(r, i, out)`, `blob(r, i, out)` | copies |
+| `text(r, i) -> u8[>..]`, `text(r, i, out: u8[>..]&)`, `blob(r, i, out: u8[>..]&)` | copies; the last two append |
+| `text(r, i, out: u8[..N]&) -> bool`, `blob(r, i, out: u8[..N]&) -> bool` | append if the value fits, else append nothing and fail |
 | `get<T>(r) -> T, bool` | the whole row as a `T` |
 
 **Schema and transactions**
@@ -271,20 +296,30 @@ All in namespace `sqlite`. Signatures with untyped parameters are generic.
 | `insert(db, table, row) -> bool` | |
 | `insert_all(db, table, rows: T[:]) -> bool` | one statement, one transaction |
 | `migrate(db, steps) -> bool`, `schema_version(db) -> i64, bool` | |
-| `transaction(db) { ... } -> bool`, `transaction_immediate(db) { ... } -> bool`, `transaction_if(db) { ...; ok } -> bool` | |
+| `transaction(db) { ... } -> bool`, `transaction_if(db) { ...; ok } -> bool` | |
+| `transaction_immediate(db) { ... } -> bool`, `transaction_immediate_if(db) { ...; ok } -> bool` | `BEGIN IMMEDIATE` |
 
 **Values and errors**
 
 | Function | |
 |---|---|
-| `none<T>() -> Null<T>`, `some(v) -> Null<...>`, `blob(bytes) -> Blob` | |
-| `error(db) -> Error`, `message(db) -> u8[>..]` | |
+| `none<T>() -> Null<T>`, `some(v) -> Null<...>`, `blob(bytes) -> Blob`, `blob_ref(bytes) -> BlobRef` | |
+| `error(db) -> Error`, `message(db) -> u8[>..]`, `is_busy(db) -> bool` | |
 | `check(db, ok)`, `ensure(db, ok)` | abort, or throw `error(db)` |
 
 The raw C API is there too, as `sqlite::sqlite3_*` (see `raw.goose`), for
 anything the API above does not cover. C must not call back into Goose
 while Goose is calling C, so SQL functions written in Goose, hooks and busy
 handlers are not available. Use `busy_timeout` instead of a busy handler.
+
+## Planned for v2
+
+Changes that would break existing code, so they wait for a major version:
+
+- **`Step.Busy`.** `step(s)` returns `Step.Failed` for `SQLITE_BUSY` today.
+  A separate variant would let a `match` handle it directly, but adding a
+  variant breaks every exhaustive `match` on `Step`. Until then, use
+  `is_busy(db)` after `Step.Failed`.
 
 ## Examples
 

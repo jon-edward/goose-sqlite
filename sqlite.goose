@@ -20,6 +20,8 @@ struct Row { stmt: u64 }
 // code is the primary result code (SQLITE_CONSTRAINT), extended the full
 // one (SQLITE_CONSTRAINT_UNIQUE). MISMATCH for a mapping error.
 struct Error { code: i32, extended: i32, message: u8[] }
+// Planned for v2: a Busy variant. Adding it in 1.x would break every
+// exhaustive match on Step; use is_busy(db) after Failed meanwhile.
 enum Step { Row, Done, Failed }
 
 // A nullable column value. Goose optionals are references, so a row
