@@ -8,7 +8,7 @@ helpers.
 Tested with Goose commit `656fc4ba48e4fde83a919f0d3e1975fabb9b02a0`.
 
 ```goose
-import sqlite from "github.com/jon-edward/goose-sqlite@v1.0.0";
+import sqlite from "github.com/jon-edward/goose-sqlite@v1.1.0";
 
 struct User { id: sqlite::Null<i64>, name: u8[], email: u8[] = "", score: f64 = 0.0 }
 
@@ -37,15 +37,15 @@ file. The compiler fetches the package on the first build.
 
 | Import | SQLite comes from | `goose run` needs | Windows |
 |---|---|---|---|
-| `"github.com/jon-edward/goose-sqlite@v1.0.0"` | `vendor/sqlite3.c` (3.54.1), compiled once and cached | a C compiler | works |
-| `"github.com/jon-edward/goose-sqlite@v1.0.0-system"` | the machine's libsqlite3, opened at start | nothing beyond Goose | ship `sqlite3.dll` (below) |
+| `"github.com/jon-edward/goose-sqlite@v1.1.0"` | `vendor/sqlite3.c` (3.54.1), compiled once and cached | a C compiler | works |
+| `"github.com/jon-edward/goose-sqlite@v1.1.0-system"` | the machine's libsqlite3, opened at start | nothing beyond Goose | ship `sqlite3.dll` (below) |
 
 `goose build` needs a C compiler in both flavors, as every Goose build
 does. The vendored flavor pins the SQLite version; the system flavor uses
 whatever version the machine has. Features in your SQL, such as
 `RETURNING` (3.35), depend on that version.
 
-**Tags.** Import an exact tag such as `@v1.0.0` (or `@v1.0.0-system`) to
+**Tags.** Import an exact tag such as `@v1.1.0` (or `@v1.1.0-system`) to
 get the same code on every build. `@v1` and `@v1-system` move to the newest
 1.x release, but the compiler caches each package under
 `~/.goose/pkg/<host>/<owner>/<repo>/<ref>/`, so a tag that moves after you

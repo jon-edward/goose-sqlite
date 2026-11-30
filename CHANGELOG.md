@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 - Fix: calls no longer fail to compile with "shrinks local_error while ...
   is still used (§5.1)" when the caller holds a u8 slice read through two
