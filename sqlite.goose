@@ -121,6 +121,15 @@ fn close(db: Db) -> bool {
     return sqlite3_close_v2(db.handle) == OK;
 }
 
+// close, then sets db.handle to 0 so a second close of this variable does
+// nothing. Copies of db still hold the old handle. (A by-reference
+// overload of close would make close(db) ambiguous, hence the name.)
+fn close_and_clear(db: Db&) -> bool {
+    guard close(db) else { return false; }
+    db.handle = 0;
+    return true;
+}
+
 // F(db), then close on every way out. Returns false, without calling F,
 // if open fails.
 fn with_db<F>(path: const u8[:]) -> bool {
@@ -167,6 +176,15 @@ fn prepare(db: Db, sql: const u8[:]) -> Stmt, bool {
 }
 
 fn finalize(s: Stmt) -> bool { sqlite3_finalize(s.handle) == OK }
+
+// finalize, then sets s.handle to 0. sqlite3_finalize frees the statement
+// even when it returns an error, so the handle is cleared either way.
+// Finalizing handle 0 does nothing.
+fn finalize_and_clear(s: Stmt&) -> bool {
+    let ok = finalize(s);
+    s.handle = 0;
+    return ok;
+}
 
 // Ready to run again, with every parameter unbound.
 fn reset(s: Stmt) -> bool {
