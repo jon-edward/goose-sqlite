@@ -38,19 +38,29 @@ fn blob(bytes: const u8[:]) -> Blob { Blob { bytes: bytes } }
 // knows nothing of), or a saved SQLite error. Code 0: none.
 var local_code: i32 = 0;
 var local_extended: i32 = 0;
+// Never shrunk: shrinking a global array is checked against every slice
+// alive in the caller, so it would reject callers holding unrelated u8
+// views. local_len is the message's length.
 var local_error: u8[>..];
+var local_len: i64 = 0;
+
+fn set_local(msg: const u8[:]) {
+    for ch, i in msg {
+        if i < local_error.len { local_error[i] = ch; } else { local_error.push(ch); }
+    }
+    local_len = msg.len;
+}
 
 fn clear_local() {
     local_code = 0;
     local_extended = 0;
-    local_error.clear();
+    local_len = 0;
 }
 
 fn fail(msg: const u8[:]) -> bool {
     local_code = MISMATCH;
     local_extended = MISMATCH;
-    local_error.clear();
-    local_error.append(msg);
+    set_local(msg);
     return false;
 }
 
@@ -62,8 +72,8 @@ fn save_error(db: u64) {
     guard code != OK else { return; }
     local_code = code & 0xFF;
     local_extended = sqlite3_extended_errcode(db);
-    local_error.clear();
-    ffi::cstr(sqlite3_errmsg(db), local_error);
+    let msg = ffi::cstr(sqlite3_errmsg(db));
+    set_local(msg);
 }
 
 fn cstring(out: u8[>..]&, s: const u8[:]) {
@@ -214,7 +224,7 @@ fn get<T>(r: Row) -> T, bool {
 // Read right after the failed call: the next call replaces it.
 fn error(db: Db) -> Error {
     if local_code != 0 {
-        return Error { code: local_code, extended: local_extended, message: copy(local_error) };
+        return Error { code: local_code, extended: local_extended, message: local_error[..local_len] };
     }
     return Error {
         code: sqlite3_errcode(db.handle) & 0xFF,
