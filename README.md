@@ -286,6 +286,26 @@ anything the API above does not cover. C must not call back into Goose
 while Goose is calling C, so SQL functions written in Goose, hooks and busy
 handlers are not available. Use `busy_timeout` instead of a busy handler.
 
+## Examples
+
+Each one runs with `goose run examples/<name>.goose`, in either flavor.
+
+| Example | What it shows |
+|---|---|
+| `quickstart.goose` | the program above |
+| `todo.goose` | a small command-line to-do list: `migrate`, `insert`, `changes` |
+| `migrate.goose` | schema versions with `PRAGMA user_version` |
+| `documents.goose` | JSON documents: the stdlib `json` writer and reader, `->>`, `json_each`, `json_set`, `json_group_array`, an indexed generated column |
+| `blobs.goose` | a whole Goose tree saved with `to_bytes` as a BLOB and loaded with `from_bytes`, which rejects a BLOB corrupted in SQL |
+| `search.goose` | FTS5 full-text search: stemming, phrases, prefixes, `NEAR`, column filters, `bm25`, `highlight`, `snippet` |
+| `analytics.goose` | window functions, recursive CTEs (gap filling, a tree walk) and a Mandelbrot set drawn by one `SELECT` |
+| `tricks.goose` | `STRICT` tables, UPSERT, `RETURNING`, generated columns, a partial index with `EXPLAIN QUERY PLAN`, `ATTACH`, `VACUUM INTO`, R*Tree |
+
+`search.goose` and the R*Tree part of `tricks.goose` need SQLite built with
+FTS5 and R*Tree. The vendored flavor has both; with a system SQLite that
+lacks one, the example says so and skips it. `documents.goose` needs SQLite
+3.38 or later for `->>`.
+
 ## Developing
 
 ```bash
