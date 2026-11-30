@@ -1,0 +1,35 @@
+name: release
+on:
+  push:
+    tags: ['v*', '!v*-system']
+permissions:
+  contents: write
+jobs:
+  system-flavor:
+    runs-on: ubuntu-latest
+    defaults: { run: { shell: bash } }
+    env:
+      GOOSE_COMMIT: 656fc4ba48e4fde83a919f0d3e1975fabb9b02a0   # same as ci.yml
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Ninja and libsqlite3
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build libsqlite3-0
+      - name: Build Goose
+        run: |
+          git init -q goose
+          git -C goose remote add origin https://github.com/aardappel/goose
+          git -C goose fetch -q --depth 1 origin "$GOOSE_COMMIT"
+          git -C goose checkout -q FETCH_HEAD
+          cmake -S goose -B goose/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build goose/build
+          echo "$PWD/goose/build" >> "$GITHUB_PATH"
+      - run: tools/make_system_flavor.sh
+      - run: tools/test.sh
+      - name: Push the -system tag
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "System flavor of ${GITHUB_REF_NAME}"
+          git tag -f "${GITHUB_REF_NAME}-system"
+          git push -f origin "refs/tags/${GITHUB_REF_NAME}-system"

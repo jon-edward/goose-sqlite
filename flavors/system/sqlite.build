@@ -1,0 +1,4 @@
+// Sidecar of the system flavor: SQLite is the machine's shared library.
+// libsqlite3.so is in -dev packages only, so name the runtime soname.
+dylibs_linux = ["sqlite3=libsqlite3.so.0"];
+exclude = ["examples", "test", "tools", "docs"];

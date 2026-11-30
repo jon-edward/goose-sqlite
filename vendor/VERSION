@@ -1,0 +1,14 @@
+SQLite 3.54.1 (3540100)
+source-id: 2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76
+
+Upstream: https://www.sqlite.org/2026/sqlite-amalgamation-3540100.zip
+SHA3-256 of that zip, from https://www.sqlite.org/download.html on 2026-11-29:
+  92281c86e2957f9b9305890f9ac04204caa7b677cc868dc326d942689df28e30
+
+The zip could not be downloaded where this copy was made. sqlite3.c and
+sqlite3.h were taken from the libsqlite3-sys 0.40.0 crate (crates.io), whose
+upgrade.sh extracts them unchanged from the zip above. Replace them with the
+files from a zip whose hash you have checked, then confirm these hashes:
+
+SHA3-256 sqlite3.c  e2b869d3003b33c942b7dd7063604fbc53553e1b66609570df39b9b7b558ee81
+SHA3-256 sqlite3.h  15ef3f5dbc4a7a980f828fa0d1e473cee5a124e7bb77e9bc70fc0bfa3f9a2af8

@@ -1,0 +1,7 @@
+// Sidecar of the vendored flavor: SQLite is compiled from vendor/.
+c_sources = ["vendor/sqlite3.c"];
+c_include = ["vendor"];
+c_defines = ["SQLITE_DQS=0", "SQLITE_ENABLE_FTS5", "SQLITE_ENABLE_RTREE",
+             "SQLITE_DEFAULT_FOREIGN_KEYS=1", "SQLITE_OMIT_LOAD_EXTENSION"];
+c_libs_linux = ["m", "pthread"];
+exclude = ["examples", "test", "tools", "flavors", "docs"];

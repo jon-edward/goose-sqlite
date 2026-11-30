@@ -1,0 +1,8 @@
+# the Goose compiler clone made by CI
+goose/
+# executables made by goose build
+/examples/quickstart
+/examples/todo
+/examples/migrate
+*.exe
+*.db
