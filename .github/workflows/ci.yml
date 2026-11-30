@@ -26,22 +26,26 @@ jobs:
       - name: Install libsqlite3
         if: runner.os == 'Linux' && matrix.flavor == 'system'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsqlite3-0
+      # The compiler lives outside the checkout: the compiler reads every
+      # .goose file under a package's root for the C names it binds, so a
+      # clone inside the package would become part of it.
       - uses: actions/cache@v4
         with:
-          path: goose
+          path: ~/goose-compiler
           key: goose-${{ runner.os }}-${{ env.GOOSE_COMMIT }}
       - name: Build Goose
         run: |
-          if [ ! -x goose/build/goose ] && [ ! -x goose/build/goose.exe ]; then
-            rm -rf goose
-            git init -q goose
-            git -C goose remote add origin https://github.com/aardappel/goose
-            git -C goose fetch -q --depth 1 origin "$GOOSE_COMMIT"
-            git -C goose checkout -q FETCH_HEAD
-            cmake -S goose -B goose/build -G Ninja -DCMAKE_BUILD_TYPE=Release
-            cmake --build goose/build
+          G="$HOME/goose-compiler"
+          if [ ! -x "$G/build/goose" ] && [ ! -x "$G/build/goose.exe" ]; then
+            rm -rf "$G"
+            git init -q "$G"
+            git -C "$G" remote add origin https://github.com/aardappel/goose
+            git -C "$G" fetch -q --depth 1 origin "$GOOSE_COMMIT"
+            git -C "$G" checkout -q FETCH_HEAD
+            cmake -S "$G" -B "$G/build" -G Ninja -DCMAKE_BUILD_TYPE=Release
+            cmake --build "$G/build"
           fi
-          echo "$PWD/goose/build" >> "$GITHUB_PATH"
+          echo "$G/build" >> "$GITHUB_PATH"
       - name: Switch to system flavor
         if: matrix.flavor == 'system'
         run: tools/make_system_flavor.sh

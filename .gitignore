@@ -1,4 +1,4 @@
-# the Goose compiler clone made by CI
+# a Goose compiler cloned here by mistake: it would become part of the package
 goose/
 # executables made by goose build
 /examples/quickstart
